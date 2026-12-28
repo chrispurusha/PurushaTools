@@ -1,0 +1,52 @@
+#!/bin/zsh
+# Checks the engine in a new temporary folder, under the address sanitizer, moving across to a small disk image of its own.
+#
+#   test/do-test
+#   test/do-test leftovers                            list what this Mac has left over, read only
+#   test/do-test survey <folder> [smallest bytes]     scan a real folder, read only
+
+set -e
+HERE=${0:a:h:h}
+WORK=$(mktemp -d)
+WORK=${WORK:A}
+trap 'for d in $WORK/*/disk(N); do hdiutil detach -quiet $d 2>/dev/null || true; done; chmod -R u+rwX $WORK; rm -rf $WORK' EXIT
+FLAGS=(-std=gnu11 -g -Wall -Wextra -Werror -I$HERE/src)
+SOURCES=($HERE/test/dsTest.c $HERE/src/{dsTree,dsDup,dsAct,dsLeft,dsBackups}.c -framework CoreFoundation)
+
+if [[ $1 == (survey|leftovers) ]]; then
+    clang $FLAGS -O2 $SOURCES -o $WORK/dsTest
+    $WORK/dsTest $1 "${@:2}" $([[ $1 == leftovers ]] && print here)
+    exit
+fi
+
+clang $FLAGS -O1 -fsanitize=address,undefined $SOURCES -o $WORK/dsTest
+
+# once for each kind of external disk
+KINDS=(${=DS_KINDS:-HFS+ APFS ExFAT})
+check() {
+    local kind=$1 device ours try TREE=$WORK/$1
+    mkdir -p $TREE/disk $TREE/tree-trash
+    if [[ $kind == ExFAT ]]; then               # hdiutil does not make these: a blank image, and only that image, is formatted
+        hdiutil create -quiet -size 20m -layout NONE -type UDIF $TREE/other.dmg
+        device=$(hdiutil attach -nomount $TREE/other.dmg 2>/dev/null | grep -o '^/dev/disk[0-9]*' | head -1)
+        ours=
+        for try in 1 2 3 4 5; do                # the list may be a moment behind
+            hdiutil info | awk -v f="$TREE/other.dmg" '/image-path/ {ours = index($0, f)} /^\/dev\/disk/ {if (ours) print $1}' | grep -qx "$device" && ours=1 && break
+            sleep 0.5
+        done
+        [[ -n $ours ]] && /sbin/newfs_exfat -v SWEEPTEST ${device/disk/rdisk} >/dev/null || { hdiutil detach -quiet $device; print "no exFAT disk could be made"; exit 1 }
+        hdiutil detach -quiet $device
+    else
+        hdiutil create -quiet -size 20m -fs $kind -volname DiskSweepTest $TREE/other.dmg
+    fi
+    hdiutil attach -quiet -nobrowse -mountpoint $TREE/disk $TREE/other.dmg
+    DS_OTHER_DISK=$TREE/disk $WORK/dsTest check $TREE
+}
+
+# side by side, each with a disk and a folder of its own
+jobs=()
+for kind in $KINDS; do (check $kind) >$WORK/$kind.txt 2>&1 & jobs+=($!); done
+bad=0
+for job in $jobs; do wait $job || bad=1; done
+for kind in $KINDS; do print "== $kind"; cat $WORK/$kind.txt; [[ $(tail -1 $WORK/$kind.txt) == "All passed" ]] || bad=1; done
+(( bad == 0 )) && print "Every kind of disk passed: $KINDS" || { print "FAILED"; exit 1 }
