@@ -2,7 +2,10 @@
 
 A Mac application that finds duplicate files and folders and shows what takes the most space.
 
+The easiest way to install it is with [ChrisPurushaInstaller](https://github.com/chrispurusha/ChrisPurushaInstaller/releases), which also keeps it up to date. Or take the `.dmg` from the [releases](https://github.com/chrispurusha/PurushaTools/releases) and follow its `Read Me First.txt`. It needs macOS 12 or later, Apple silicon or Intel.
+
 - **Duplicates** are found by contents, not by name, and listed by how much room they take. A folder counts when everything in it is the same; names inside may differ, and it says so. Two copies are shown side by side.
+- **Copies made on purpose**, such as samples taken from a large library to play on stage, need not be listed: say in which folders duplicates are fine. What is in them cannot be ticked as a duplicate, and one copy outside them always stays.
 - **Largest** shows folders to walk into, or every large file in one list. **Folders** and **Files** switch between the two on both pages.
 - **Clean up** lists what applications and work have left behind: data with no owner, caches and temporary work, in lists to tick, each line saying why it is there. Data goes to a holding area first and can be put back.
 - Results show while it searches, with its progress in the status line.

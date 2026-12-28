@@ -33,6 +33,7 @@ static const char *const kHelp =
     "Duplicates: files and folders with exactly the same contents, whatever they are called, largest first. Click a row to see its copies, with two of them side by side below. Tick the ones to go; one copy always stays.\n\n"
     "Largest: what takes the most space. Click a folder to look inside it, or switch to Files for every large file in one list.\n\n"
     "Folders and Files, at the top of both, switch between the two.\n\n"
+    "Duplicates are fine in: folders with copies you made on purpose, such as samples taken along from a large library. They are not listed as duplicates and cannot be ticked. Add one on the Search page, or with Fine here below a copy.\n\n"
     "Clean up: what applications and work have left behind, in lists to tick. Data goes to a holding area first, and can be put back. Caches and temporary work can be deleted at once.\n\n"
     "Nothing is ever deleted without asking you first.\n\n"
     "Remove moves what is ticked to the Trash, or deletes it at once if you choose that. Move puts it in a folder you choose. A duplicate is compared again with a copy that stays, just before it goes.\n\n"
@@ -57,7 +58,7 @@ static NSString *const kRisk =
 
 - (void)showHelp:(id)sender {
     (void)sender;
-    synthlib_update_native_dialog(APP_NAME, kHelp, "OK", NULL, NULL, NULL);
+    synthlib_update_native_dialog(APP_NAME " " SYNTHLIB_VERSION_STRING, kHelp, "OK", NULL, NULL, NULL);
 }
 
 - (void)search:(id)sender {

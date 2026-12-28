@@ -11,7 +11,7 @@ WORK=$(mktemp -d)
 WORK=${WORK:A}
 trap 'for d in $WORK/*/disk(N); do hdiutil detach -quiet $d 2>/dev/null || true; done; chmod -R u+rwX $WORK; rm -rf $WORK' EXIT
 FLAGS=(-std=gnu11 -g -Wall -Wextra -Werror -I$HERE/src)
-SOURCES=($HERE/test/dsTest.c $HERE/src/{dsTree,dsDup,dsAct,dsLeft,dsBackups}.c -framework CoreFoundation)
+SOURCES=($HERE/test/dsTest.c $HERE/src/{dsTree,dsDup,dsAct,dsLeft,dsBackups,dsFine}.c -framework CoreFoundation)
 
 if [[ $1 == (survey|leftovers) ]]; then
     clang $FLAGS -O2 $SOURCES -o $WORK/dsTest

@@ -1,0 +1,80 @@
+#!/bin/zsh
+#
+# do-release - builds the PurushaTools applications for a release, universal, into PurushaTools-<version>.dmg. macOS only.
+#
+#   ./do-release beta|patch|minor|major|final   the next version, from the newest tag
+#   ./do-release 0.1.0-beta.1                   a version as given, as the first must be
+#   ./do-release beta ~/tmp                     into a different directory (default: the Desktop)
+#
+# Never creates or pushes the tag. The version, the checks and the packing are ../SynthLib/tools/release.zsh.
+
+set -e
+cd ${0:a:h}
+source ../SynthLib/tools/release.zsh
+
+release_begin PurushaTools "$@"
+
+print "==> DiskSweep.app"
+release_build env DISKSWEEP_VERSION=$VERSION_CLEAN DISKSWEEP_OUT_DIR=$STAGE/app SYNTHLIB_RELEASE_BUILD=1 DiskSweep/do-build --no-install
+release_check_bundle "$STAGE/app/DiskSweep.app"
+cp -R "$STAGE/app/DiskSweep.app" "$RELEASE_DIR/"
+ln -s /Applications "$RELEASE_DIR/Applications"
+release_licence ../SynthLib/ThirdParty/freetype/docs/FTL.TXT "FreeType FTL.txt"
+release_licence LICENSE "LICENSE.txt"
+
+release_read_me <<EOF
+$PRODUCT $VERSION_CLEAN
+=========================
+
+DiskSweep finds duplicate files and folders, whatever they are called, shows what
+takes the most space, and lists what old applications left behind, to move or
+delete. It needs macOS 12 or later, Apple silicon or Intel.
+
+USE IT AT YOUR OWN RISK. It can delete files for good, and comes with no warranty.
+Have an up-to-date backup first.
+
+STEP 1 - INSTALL
+
+ChrisPurushaInstaller does steps 1 and 2 for you, and updates it later:
+https://github.com/chrispurusha/ChrisPurushaInstaller/releases
+
+By hand: drag DiskSweep.app onto the Applications folder shown in this window. Do
+not run it from this disk image.
+
+STEP 2 - UNLOCK
+
+It is not notarized by Apple, so macOS blocks the first launch and may claim it is
+damaged. It isn't - macOS says that about any app it cannot check with Apple.
+
+Open Terminal (Applications > Utilities > Terminal), then copy and paste this line
+and press Return:
+
+    xattr -dr com.apple.quarantine /Applications/DiskSweep.app
+
+It prints nothing if it worked. Do it again after each update.
+
+STEP 3 - USE IT
+
+1. Search: tick the disks and folders to look in and press Search. Searching
+   changes nothing.
+2. Duplicates and Largest: tick what should go, then Remove or Move. It asks before
+   anything is removed, and one copy of every duplicate stays.
+3. Clean up: tick what is left over, then Hold. It can be put back from there.
+
+Copies you made on purpose need not be listed: on the Search page, add a folder
+where duplicates are fine.
+
+To see every folder it needs Full Disk Access: System Settings > Privacy & Security.
+macOS may ask for that again after an update.
+
+Time Machine's disks and folders are never searched or changed.
+
+LICENCE
+
+DiskSweep is free software under the GNU General Public License v3: see Licences.
+Portions of this software are copyright (C) The FreeType Project
+(www.freetype.org). All rights reserved.
+EOF
+
+release_pack "DiskSweep.app, Read Me First.txt, Licences"
+release_tag_hint

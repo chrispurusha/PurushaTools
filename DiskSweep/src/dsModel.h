@@ -106,10 +106,17 @@ void ds_set_by_spare(bool on);
 uint32_t ds_shown_count(void);                  // the groups the filters let through, in order
 uint32_t ds_shown(uint32_t index);
 void ds_shown_totals(uint64_t * taken, uint64_t * spare);
-uint32_t ds_found(bool files);                            // the groups of either sort that the other filters let through
+uint32_t ds_found(bool files);                                          // the groups of either sort that the other filters let through
 
-uint32_t ds_group_member(uint32_t group, uint32_t index); // of those still there; DS_NONE past the last
+uint32_t ds_group_member(uint32_t group, uint32_t index);               // of those still there; DS_NONE past the last
 uint32_t ds_group_live(uint32_t group);
+uint32_t ds_group_fine(uint32_t group);                                 // how many of its copies are where duplicates are fine
+void ds_group_room(uint32_t group, uint64_t * taken, uint64_t * spare); // of the others
+bool ds_node_fine(uint32_t node);
+bool ds_node_stays(uint32_t node);                                      // it can never be ticked as a duplicate
+uint32_t ds_fine_hidden(void);                                          // sets not shown because of it
+void ds_fine_folder_add(const char * path);
+void ds_fine_folder_remove(int index);
 uint32_t ds_group_of(uint32_t node);                      // DS_NONE none
 uint64_t ds_room(uint32_t node);                          // what it takes on the disk, as far as is known
 void ds_mark_dupe(uint32_t group, uint32_t node);         // turns it over; the last copy cannot be ticked

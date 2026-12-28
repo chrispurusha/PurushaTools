@@ -6,9 +6,13 @@ Small stand-alone tools for macOS, written in C, one folder each.
 |---|---|
 | [DiskSweep](DiskSweep) | Finds duplicate files and folders, whatever they are called, what takes the most space, and what old applications left behind, to move or delete |
 
+## Installing
+
+The easiest way to install them is with [ChrisPurushaInstaller](https://github.com/chrispurusha/ChrisPurushaInstaller/releases), which also keeps them up to date. Or take the `.dmg` from the [releases](https://github.com/chrispurusha/PurushaTools/releases) and follow its `Read Me First.txt`. They need macOS 12 or later, Apple silicon or Intel.
+
 ## Building
 
-There are no downloads yet: build it yourself, on a Mac with macOS 12 or later, Apple silicon or Intel.
+On a Mac with macOS 12 or later, Apple silicon or Intel:
 
 1. Install Apple's command line tools, `xcode-select --install`, and CMake, for example with [Homebrew](https://brew.sh): `brew install cmake`
 2. Put [SynthLib](https://github.com/chrispurusha/SynthLib) beside this repository. It draws the windows, and its own [build notes](https://github.com/chrispurusha/SynthLib/blob/main/Docs/build.md) say what it needs.
@@ -21,7 +25,7 @@ cd PurushaTools/DiskSweep
 ./do-build
 ```
 
-`./do-build --no-install` only builds, into `build/`.
+`./do-build --no-install` only builds, into `build/`. `./do-release`, in this folder, makes the `.dmg` of a release.
 
 ## Licence
 

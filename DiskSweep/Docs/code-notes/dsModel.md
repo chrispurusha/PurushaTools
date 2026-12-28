@@ -15,3 +15,9 @@ Time Machine names its own disks, and the APFS tables give the role of ones it u
 ## 6. Disks come and go
 While idle the table of mounted disks is compared every 1.5 s. When it has changed, macOS is asked again which are Time Machine's, off the
 main thread, and only then is the list of places made again. Until macOS answers, other disks are left out, it says so, and it asks every 15 s.
+
+## 7. Where duplicates are fine
+Decided when listing, not when searching, so changing it needs no new search, and Largest still counts all of it.
+- A set is listed only while two or more of its copies are elsewhere; its size and what there is to gain are of those.
+- What is in such a folder, or has one in it, can never be ticked as a duplicate.
+- One copy elsewhere always stays, and is the one compared with before another goes: what was taken along is never the last one.

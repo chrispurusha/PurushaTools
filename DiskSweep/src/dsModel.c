@@ -32,6 +32,7 @@
 
 #include "dsBackups.h"
 #include "dsClean.h"
+#include "dsFine.h"
 #include "dsModel.h"
 #include "prefs.h"
 #include "synthlibUpdate.h"
@@ -66,6 +67,7 @@ static bool             gGood;
 
 static uint32_t *       gShown;
 static uint32_t         gShownCount;
+static uint32_t         gFineHidden;           // sets not shown, as but one copy is not fine where it is
 static bool             gFilesMode, gOtherNames;
 static uint32_t         gFound[2];             // folders, files
 static bool             gMineOnly = true, gBySpare;
@@ -391,9 +393,14 @@ static void sort_by_room(uint32_t * nodes, uint32_t count) {
     free(all);
 }
 
+typedef struct {
+    uint64_t taken, spare;          // without the copies that are fine where they are
+    uint32_t group;
+} tSizedGroup;
+
 static int by_order(const void * a, const void * b) {
-    const tDsGroup * x = &gView->groups[*(const uint32_t *)a], * y = &gView->groups[*(const uint32_t *)b];
-    uint64_t         m = gBySpare ? x->spare : x->taken, n = gBySpare ? y->spare : y->taken;
+    const tSizedGroup * x = a, * y = b;
+    uint64_t            m = gBySpare ? x->spare : x->taken, n = gBySpare ? y->spare : y->taken;
 
     if (m != n) {
         return (m > n) ? -1 : 1;
@@ -405,8 +412,60 @@ static bool is_mine(uint32_t node) {
     return (gTree.nodes[node].flags & DS_SYSTEM) == 0;
 }
 
+// notes §7: it is where duplicates are fine
+bool ds_node_fine(uint32_t node) {
+    char path[DS_PATH_MAX];
+
+    return (ds_fine_count() > 0) && ds_path(&gTree, node, path, sizeof(path)) && ds_fine_here(path);
+}
+
+// Never to go as a duplicate: it is there, or such a folder is in it
+bool ds_node_stays(uint32_t node) {
+    char path[DS_PATH_MAX];
+
+    return (ds_fine_count() > 0) && ds_path(&gTree, node, path, sizeof(path)) && (ds_fine_here(path) || ds_fine_within(path));
+}
+
+uint32_t ds_group_fine(uint32_t group) {
+    const tDsGroup * g = &gView->groups[group];
+    uint32_t         n = 0;
+
+    for (uint32_t k = 0; (ds_fine_count() > 0) && (k < g->count); k++) {
+        uint32_t node = gView->members[g->first + k];
+
+        n += !ds_gone(&gTree, node) && ds_node_fine(node);
+    }
+
+    return n;
+}
+
+void ds_group_room(uint32_t group, uint64_t * taken, uint64_t * spare) {
+    const tDsGroup * g    = &gView->groups[group];
+    uint32_t         n    = 0;
+    uint32_t *       rest = NULL;
+
+    *taken = g->taken;
+    *spare = g->spare;
+
+    if ((ds_group_fine(group) == 0) || ((rest = malloc((size_t)g->count * sizeof(*rest))) == NULL)) {
+        return;
+    }
+
+    for (uint32_t k = 0; k < g->count; k++) {
+        if (!ds_node_fine(gView->members[g->first + k])) {
+            rest[n++] = gView->members[g->first + k];
+        }
+    }
+
+    *spare = ds_group_spare(&gTree, rest, n, taken);
+    free(rest);
+}
+
 static void list_shown(void) {
+    tSizedGroup * sized;
+
     free(gShown);
+    gFineHidden = 0;
     gShown      = malloc(((size_t)gView->groupCount + 1) * sizeof(*gShown));
     gShownCount = 0;
     gShownTaken = 0;
@@ -425,21 +484,41 @@ static void list_shown(void) {
             mine = is_mine(gView->members[group->first + k]) && !ds_gone(&gTree, gView->members[group->first + k]);
         }
 
-        if (!mine || (ds_group_alive(gView, &gTree, g) < 2)) {
+        uint32_t         alive = ds_group_alive(gView, &gTree, g);
+
+        if (!mine || (alive < 2)) {
+            continue;
+        }
+
+        if ((alive - ds_group_fine(g)) < 2) {
+            gFineHidden += group->folder != gFilesMode;
             continue;
         }
         gFound[group->folder ? 0 : 1]++;
 
         if (group->folder != gFilesMode) {
             gShown[gShownCount++] = g;
-            gShownTaken          += group->taken;
-            gShownSpare          += group->spare;
         }
     }
 
-    if (gShownCount > 1) {
-        qsort(gShown, gShownCount, sizeof(*gShown), by_order);
+    sized = malloc(((size_t)gShownCount + 1) * sizeof(*sized));
+
+    for (uint32_t i = 0; (sized != NULL) && (i < gShownCount); i++) {
+        sized[i].group = gShown[i];
+        ds_group_room(gShown[i], &sized[i].taken, &sized[i].spare);
+        gShownTaken   += sized[i].taken;
+        gShownSpare   += sized[i].spare;
     }
+
+    if ((sized != NULL) && (gShownCount > 1)) {
+        qsort(sized, gShownCount, sizeof(*sized), by_order);
+    }
+
+    for (uint32_t i = 0; (sized != NULL) && (i < gShownCount); i++) {
+        gShown[i] = sized[i].group;
+    }
+
+    free(sized);
     gGeneration++;
 }
 
@@ -546,7 +625,7 @@ static int copies_of(const tJob * job, char ** copies, int max) {
     for (uint32_t k = 0; (k < group->count) && (n < max); k++) {
         uint32_t node = gDupes.members[group->first + k];
 
-        if ((node != job->node) && !ds_gone(&gTree, node) && ((gTree.nodes[node].flags & DS_MARK_DUPE) == 0) && ds_path(&gTree, node, path, sizeof(path))) {
+        if ((node != job->node) && !ds_gone(&gTree, node) && ((gTree.nodes[node].flags & DS_MARK_DUPE) == 0) && !ds_node_fine(node) && ds_path(&gTree, node, path, sizeof(path))) {
             copies[n] = strdup(path);
             n        += copies[n] != NULL;
         }
@@ -796,6 +875,8 @@ void ds_model_tick(void) {
     ds_clean_tick();
 }
 
+static void load_fine(void);
+
 void ds_model_init(void) {
     const char * home     = getenv("HOME");
     const char * settings = getenv("DISKSWEEP_SETTINGS");
@@ -809,6 +890,7 @@ void ds_model_init(void) {
     gOtherNames = prefs_get_int("otherNames", 0) != 0;
     gMineOnly   = prefs_get_int("mineOnly", 1) != 0;
     gBySpare    = prefs_get_int("bySpare", 0) != 0;
+    load_fine();
     atomic_store(&gDisksKnown, ds_find_backups());
     find_places();
 }
@@ -882,6 +964,58 @@ static void clear_hidden(void) {
         ds_unmark_all(true);
         ds_say("The list changed, so nothing in Duplicates is ticked now.", false);
     }
+}
+
+// ---- Where duplicates are fine - notes §7 ----------------------------------------------------------------------------
+
+static void save_fine(void) {
+    char key[32];
+
+    for (int i = 0; i < ds_fine_count(); i++) {
+        snprintf(key, sizeof(key), "fine%d", i);
+        prefs_set_string(key, ds_fine(i));
+    }
+
+    prefs_set_int("fines", ds_fine_count());
+    clear_hidden();
+    list_all();
+}
+
+static void load_fine(void) {
+    char key[32];
+
+    for (long i = 0; i < prefs_get_int("fines", 0); i++) {
+        snprintf(key, sizeof(key), "fine%ld", i);
+        ds_fine_add(prefs_get_string(key, ""));             // whether its disk is connected or not
+    }
+}
+
+void ds_fine_folder_add(const char * path) {
+    char real[PATH_MAX], text[1300], shown[1024];
+
+    if (ds_busy() != eDsIdle) {
+        return;
+    }
+
+    if (ds_fine_add((realpath(path, real) != NULL) ? real : path)) {
+        save_fine();
+        snprintf(shown, sizeof(shown), "%s", ds_fine(ds_fine_count() - 1));
+        snprintf(text, sizeof(text), "Duplicates are fine in %s now.", shown);
+        ds_say(text, false);
+    } else {
+        ds_say("That folder is on the list already, or cannot be added.", true);
+    }
+}
+
+void ds_fine_folder_remove(int index) {
+    if (ds_busy() == eDsIdle) {
+        ds_fine_remove(index);
+        save_fine();
+    }
+}
+
+uint32_t ds_fine_hidden(void) {
+    return gFineHidden;
 }
 
 bool ds_files_mode(void) {
@@ -1009,13 +1143,19 @@ static uint32_t unmarked(uint32_t group) {
     uint32_t n = 0, node;
 
     for (uint32_t k = 0; (node = ds_group_member(group, k)) != DS_NONE; k++) {
-        n += (gTree.nodes[node].flags & DS_MARK_DUPE) == 0;
+        n += ((gTree.nodes[node].flags & DS_MARK_DUPE) == 0) && !ds_node_fine(node);
     }
 
     return n;
 }
 
 void ds_mark_dupe(uint32_t group, uint32_t node) {
+    if (ds_node_stays(node)) {
+        ds_say(ds_node_fine(node) ? "Duplicates are fine in its folder, so it stays. The list of those is on the Search page."
+               : "A folder where duplicates are fine is in it, so it stays.", true);
+        return;
+    }
+
     if (((gTree.nodes[node].flags & DS_MARK_DUPE) == 0) && (unmarked(group) < 2)) {
         snprintf(gMessage, sizeof(gMessage), "One copy always stays: untick another first.");
         gBad = true;
@@ -1032,6 +1172,10 @@ void ds_mark_space(uint32_t node) {
 static bool keeps_better(tDsKeep keep, uint32_t a, uint32_t b) {
     char x[DS_PATH_MAX], y[DS_PATH_MAX];
 
+    if (ds_node_stays(a) != ds_node_stays(b)) {
+        return ds_node_stays(a);
+    }
+
     if (is_mine(a) != is_mine(b)) {                 // what the Mac or an application uses is never the one to go
         return !is_mine(a);
     }
@@ -1043,15 +1187,17 @@ static bool keeps_better(tDsKeep keep, uint32_t a, uint32_t b) {
 }
 
 static void mark_group(tDsKeep keep, uint32_t group) {
-    uint32_t best = ds_group_member(group, 0), node;
+    uint32_t best = DS_NONE, node;                 // of those that are not fine where they are
 
-    for (uint32_t k = 1; (node = ds_group_member(group, k)) != DS_NONE; k++) {
-        best = keeps_better(keep, node, best) ? node : best;
+    for (uint32_t k = 0; (node = ds_group_member(group, k)) != DS_NONE; k++) {
+        if (!ds_node_fine(node)) {
+            best = ((best == DS_NONE) || keeps_better(keep, node, best)) ? node : best;
+        }
     }
 
     for (uint32_t k = 0; (node = ds_group_member(group, k)) != DS_NONE; k++) {
         gTree.nodes[node].flags &= (uint16_t) ~DS_MARK_DUPE;
-        gTree.nodes[node].flags |= ((node != best) && is_mine(node)) ? DS_MARK_DUPE : 0;
+        gTree.nodes[node].flags |= ((node != best) && is_mine(node) && !ds_node_stays(node)) ? DS_MARK_DUPE : 0;
     }
 }
 

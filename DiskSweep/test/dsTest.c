@@ -35,6 +35,7 @@
 
 #include "dsAct.h"
 #include "dsBackups.h"
+#include "dsFine.h"
 #include "dsLeft.h"
 #include "dsPlatform.h"
 
@@ -381,7 +382,7 @@ static bool is_kind(const tDsLefts * all, const char * name, tDsLeftKind kind, b
 
 static void test_leftovers(void) {
     static const char *const folders[] = {
-        "sys",             "sys/Applications",            "sys/Applications/Alpha.app",    "sys/Applications/Alpha.app/Contents", "sys/Library",  "sys/Library/Application Support",  "sys/private",
+        "sys",             "sys/Applications",           "sys/Applications/Alpha.app",   "sys/Applications/Alpha.app/Contents", "sys/Library",  "sys/Library/Application Support",  "sys/private",
         "sys/private/tmp", "sys/private/tmp/claude-501", "sys/private/tmp/claude-501/s", "home",                                "home/Library", "home/Library/Application Support", "home/Library/Caches", "home/Library/Containers"
     };
     tDsLefts                 all       = {0};
@@ -856,6 +857,21 @@ static void test_external(void) {
     CHECK((stat(a, &st) == 0) && (st.st_size == (off_t)sizeof(data)));
 }
 
+static void test_fine(void) {
+    CHECK(!ds_fine_here("/Users/a/Stage/kick.wav") && !ds_fine_within("/Users/a"));                      // none on the list
+    CHECK(ds_fine_add("/Users/a/Stage/") && !ds_fine_add("/Users/a/Stage") && !ds_fine_add("/System/Volumes/Data/Users/a/Stage"));
+    CHECK(!ds_fine_add("") && !ds_fine_add("/") && !ds_fine_add("Stage"));
+    CHECK(ds_fine_here("/Users/a/Stage") && ds_fine_here("/Users/a/Stage/x/kick.wav") && ds_fine_here("/System/Volumes/Data/Users/a/Stage/x"));
+    CHECK(!ds_fine_here("/Users/a/Stage 2/kick.wav") && !ds_fine_here("/Users/a") && !ds_fine_here("/Volumes/library/Stage/kick.wav"));
+    CHECK(ds_fine_within("/Users/a") && ds_fine_within("/System/Volumes/Data/Users") && !ds_fine_within("/Users/a/Stage") && !ds_fine_within("/Users/a/Sta"));
+    CHECK(ds_fine_add("/Volumes/x/B") && (ds_fine_count() == 2));
+    ds_fine_remove(0);
+    CHECK((ds_fine_count() == 1) && !ds_fine_here("/Users/a/Stage") && ds_fine_here("/Volumes/x/B/c"));
+    ds_fine_remove(5);
+    ds_fine_remove(0);
+    CHECK(ds_fine_count() == 0);
+}
+
 int main(int argc, char ** argv) {
     ds_find_backups();
 
@@ -880,6 +896,7 @@ int main(int argc, char ** argv) {
     test_review();
     test_backups();
     test_external();
+    test_fine();
     printf("%s\n", (gFailed == 0) ? "All passed" : "FAILED");
     return gFailed != 0;
 }

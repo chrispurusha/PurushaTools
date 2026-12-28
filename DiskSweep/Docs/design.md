@@ -7,6 +7,7 @@ The engine is plain C with no window in it; `test/` runs it alone.
 | `src/dsTree` | Every file and folder a scan finds, and their sizes |
 | `src/dsDup` | Which have the same contents; two folders side by side; a fresh look at the disk |
 | `src/dsBackups` | Which disks are Time Machine's |
+| `src/dsFine` | The folders where duplicates are fine |
 | `src/dsAct` | What may never go, whether another copy remains, moving and deleting |
 | `src/dsLeft` | What applications and work have left behind, whose it is, and the holding area |
 | `src/dsClean` | The Clean up page's lists and ticks |

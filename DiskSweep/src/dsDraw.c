@@ -27,6 +27,7 @@
 
 #include "dsClean.h"
 #include "dsDraw.h"
+#include "dsFine.h"
 #include "dsModel.h"
 #include "dsPlatform.h"
 
@@ -67,6 +68,8 @@ typedef enum {
     eHitPlace,
     eHitPlaceOff,
     eHitAddPlace,
+    eHitAddFine,
+    eHitFineOff,
     eHitSmallest,
     eHitIgnore,
     eHitAccess,
@@ -89,6 +92,7 @@ typedef enum {
     eHitPaneFinder,
     eHitPaneOpen,
     eHitPaneTick,
+    eHitPaneFine,
     eHitUp,
     eHitTickNode,
     eHitNode,
@@ -110,6 +114,8 @@ static const tRgb        kHover          = {0.29, 0.29, 0.32};
 static const tRgb        kBar            = {0.30, 0.42, 0.56};
 static const tRgb        kBlue           = {0.62, 0.76, 0.95};
 static const tRgb        kRed            = {0.95, 0.55, 0.50};
+
+#define FINE_CHOICES    (8)
 
 static const uint64_t    kSmallest[]     = {100000, 1000000, 10000000, 100000000};
 static const char *const kSmallestText[] = {"100 KB", "1 MB", "10 MB", "100 MB"};
@@ -365,9 +371,18 @@ static void draw_pane_head(int side, double x, double w, double y) {
         snprintf(label, sizeof(label), "Copy %u of %u >", place_in_group(node) + 1, ds_group_live(gGroup));
         at = button(at, y + 38.0, eHitPaneNext, side, gSimpleButtonGrey, label);
     }
-    at = button(at, y + 38.0, eHitPaneTick, side, on ? gSimpleButtonAmber : gSimpleButtonGrey, on ? "Ticked to go" : "Tick this one");
+
+    if (!ds_node_stays(node)) {
+        at = button(at, y + 38.0, eHitPaneTick, side, on ? gSimpleButtonAmber : gSimpleButtonGrey, on ? "Ticked to go" : "Tick this one");
+    }
     at = button(at, y + 38.0, eHitPaneFinder, side, gSimpleButtonGrey, "Show in Finder");
-    button(at, y + 38.0, eHitPaneOpen, side, gSimpleButtonGrey, "Open");
+    at = button(at, y + 38.0, eHitPaneOpen, side, gSimpleButtonGrey, "Open");
+
+    if (ds_node_fine(node)) {
+        simple_text(at + 4.0, y + 41.0, SMALL, x + w - at - 8.0, gSimpleGreen, "fine here");
+    } else if (idle()) {
+        button(at, y + 38.0, eHitPaneFine, side, gSimpleButtonGrey, "Fine here...");
+    }
 }
 
 static void draw_pair_side(uint32_t node, double x, double w, double y, int depth, tRgb colour) {
@@ -530,15 +545,21 @@ static void draw_copy(uint32_t group, uint32_t node, double y, double w) {
 
     (void)group;
     rect(x + 22.0, y, w - 22.0, COPY_H - 1.0, under_pointer(x, y, w, COPY_H) ? kHover : (tRgb){0.19, 0.19, 0.21});
-    tick_box(x + 34.0, y + 4.0, on, eHitTickCopy, (int)node);
+    bool            fine = ds_node_fine(node), stays = fine || ds_node_stays(node);
+
+    if (!stays) {
+        tick_box(x + 34.0, y + 4.0, on, eHitTickCopy, (int)node);
+    }
     text[0] = '\0';
 
     if (ds_path(ds_tree(), node, path, sizeof(path))) {
         ds_plain_text(path, text, sizeof(text));
     }
-    path_text(x + 58.0, y + 4.0, TEXT, room, on ? gSimpleAmber : gSimpleWhite, text);
+    path_text(x + 58.0, y + 4.0, TEXT, room, on ? gSimpleAmber : stays ? gSimpleSoft : gSimpleWhite, text);
 
-    if ((n->flags & DS_SYSTEM) != 0) {
+    if (stays) {
+        right_text(x + w - 262.0, y + 5.0, SMALL, gSimpleGreen, fine ? "duplicates are fine here" : "has a folder where duplicates are fine");
+    } else if ((n->flags & DS_SYSTEM) != 0) {
         right_text(x + w - 262.0, y + 5.0, SMALL, kRed, "in a Library, app or hidden folder");
     }
     date_text(n->modified, date, sizeof(date));
@@ -549,12 +570,12 @@ static void draw_copy(uint32_t group, uint32_t node, double y, double w) {
 }
 
 static void draw_group(uint32_t group, double y, double w) {
-    const tDsGroup * g     = &ds_dupes()->groups[group];
+    const tDsGroup * g        = &ds_dupes()->groups[group];
     uint32_t         first = ds_group_member(group, 0), live = ds_group_live(group), ticked = 0, node;
     char             name[1024], line[200];
-    double           x     = MARGIN;
-    double           right = x + w - 12.0;
-    tRgb             face  = (group == gGroup) ? kPicked : under_pointer(x, y, w, GROUP_H) ? kHover : gSimpleRow;
+    double           x        = MARGIN;
+    double           right    = x + w - 12.0;
+    tRgb             face     = (group == gGroup) ? kPicked : under_pointer(x, y, w, GROUP_H) ? kHover : gSimpleRow;
 
     if (first == DS_NONE) {                         // all of it went just now
         return;
@@ -568,19 +589,27 @@ static void draw_group(uint32_t group, double y, double w) {
     folder_sign(x + 10.0, y + 9.0, g->folder);
     name_text(first, name, sizeof(name));
     simple_text(x + 34.0, y + 3.0, 13.5, w * 0.33, gSimpleWhite, name);
-    snprintf(line, sizeof(line), "%u identical %s, %s each%s", live, g->folder ? "folders" : "files", ds_size(g->size),
+    uint32_t         fine     = ds_group_fine(group);
+    uint64_t         taken, spare;
+    char             also[60] = "";
+
+    if (fine > 0) {
+        snprintf(also, sizeof(also), ", and %u where that is fine", fine);
+    }
+    ds_group_room(group, &taken, &spare);
+    snprintf(line, sizeof(line), "%u identical %s, %s each%s%s", live - fine, g->folder ? "folders" : "files", ds_size(g->size), also,
              !g->namesDiffer ? "" : g->folder ? "   -   names inside differ" : "   -   different names");
     simple_text(x + 34.0, y + 18.0, SMALL, w * 0.5, g->namesDiffer ? gSimpleAmber : gSimpleSoft, line);
 
-    snprintf(line, sizeof(line), "%s in all", ds_size(g->taken));
+    snprintf(line, sizeof(line), "%s in all", ds_size(taken));
     right_text(right, y + 3.0, 13.5, gSimpleWhite, line);
 
-    if (g->spare == 0) {
+    if (spare == 0) {
         snprintf(line, sizeof(line), "the copies share the same space");
     } else {
-        snprintf(line, sizeof(line), "%s to gain", ds_size(g->spare));
+        snprintf(line, sizeof(line), "%s to gain", ds_size(spare));
     }
-    right_text(right, y + 18.0, SMALL, (g->spare == 0) ? gSimpleSoft : gSimpleGreen, line);
+    right_text(right, y + 18.0, SMALL, (spare == 0) ? gSimpleSoft : gSimpleGreen, line);
 
     if (group != gGroup) {                      // opened, its copies say where they are
         char where[DS_PATH_MAX];
@@ -630,7 +659,7 @@ static void draw_dupes(void) {
         empty_text((ds_dupes()->groupCount == 0) ? "No duplicates that large were found."
                    : (ds_found(!ds_files_mode()) > 0) ? (ds_files_mode() ? "No files here, but there are duplicate folders: see Folders above."
                                                          : "No folders here, but there are duplicate files: see Files above.")
-                   : "What was found is hidden by the buttons above.");
+                   : (ds_fine_hidden() > 0) ? "The only duplicates are where you said they are fine: see the Search page." : "What was found is hidden by the buttons above.");
         return;
     }
     set_list(0, MARGIN, w, BODY_TOP, split - 8.0);
@@ -657,7 +686,12 @@ static void draw_dupes(void) {
     draw_comparison(split, bottom - 4.0);
 
     ds_shown_totals(&taken, &spare);
-    snprintf(line, sizeof(line), "%u sets of duplicates take %s%s", ds_shown_count(), ds_size(taken), ds_ready() ? "" : " so far");
+    char hidden[60] = "";
+
+    if (ds_fine_hidden() > 0) {
+        snprintf(hidden, sizeof(hidden), "   (%u more are fine)", ds_fine_hidden());
+    }
+    snprintf(line, sizeof(line), "%u %s of duplicates %s %s%s%s", ds_shown_count(), (ds_shown_count() == 1) ? "set" : "sets", (ds_shown_count() == 1) ? "takes" : "take", ds_size(taken), ds_ready() ? "" : " so far", hidden);
     right_text(gW - MARGIN - 8.0, gH - 22.0, TEXT, gSimpleSoft, line);
 }
 
@@ -796,6 +830,29 @@ static void draw_places(void) {
         hit_area(MARGIN, y, w, PLACE_H - 4.0, eHitPlace, i);
     }
 
+    if (ds_fine_count() > 0) {
+        if (simple_list_shows(&gWindow, y, PLACE_H)) {
+            simple_text(MARGIN, y + 10.0, 15.0, w, gSimpleWhite, "Duplicates are fine in");
+        }
+        y += PLACE_H;
+    }
+
+    for (int i = 0; i < ds_fine_count(); i++, y += GROUP_H) {
+        char text[DS_PATH_MAX];
+
+        if (!simple_list_shows(&gWindow, y, GROUP_H)) {
+            continue;
+        }
+        render_bar_shaded(mainArea, (tRectangle){{MARGIN, y}, {w, GROUP_H - 3.0}}, gSimpleRow);
+        folder_sign(MARGIN + 12.0, y + 9.0, true);
+        ds_plain_text(ds_fine(i), text, sizeof(text));
+        path_text(MARGIN + 38.0, y + 9.0, TEXT, w - 180.0, gSimpleWhite, text);
+
+        if (idle()) {
+            simple_button(&gWindow, eHitFineOff, i, MARGIN + w - 112.0, y + 6.0, 100.0, gSimpleButtonGrey, "Take off the list");
+        }
+    }
+
     simple_list_end(&gWindow, y - first);
 }
 
@@ -810,7 +867,8 @@ static void draw_search(void) {
     }
 
     draw_places();
-    button(MARGIN, y, eHitAddPlace, 0, gSimpleButtonGrey, "Add a folder...");
+    x = button(MARGIN, y, eHitAddPlace, 0, gSimpleButtonGrey, "Add a folder to search...");
+    x = button(x, y, eHitAddFine, 0, gSimpleButtonGrey, "Add a folder where duplicates are fine...");
     snprintf(line, sizeof(line), "Duplicates of %s or more  v", smallest);
     x = button(MARGIN, y + 28.0, eHitSmallest, 0, gSimpleButtonGrey, line);
     button(x, y + 28.0, eHitIgnore, 0, gSimpleButtonGrey, ds_ignoring() ? "Ignores .DS_Store and other macOS files" : "Counts .DS_Store and other macOS files");
@@ -821,7 +879,7 @@ static void draw_search(void) {
     }
 
     if (!ds_disks_known()) {
-        simple_text(MARGIN + 120.0, y + 2.0, SMALL, gW - 160.0, gSimpleAmber, "macOS has not said which disks are Time Machine's, so other disks are left out for now. Asking again...");
+        simple_text(x + 6.0, y + 2.0, SMALL, gW - x - 20.0, gSimpleAmber, "macOS has not said which disks are Time Machine's, so other disks are left out for now. Asking again...");
     }
     x = button(MARGIN, y + 60.0, eHitStart, 0, gSimpleButtonGreen, ds_ready() ? "Search again" : "Search");
     simple_text(x + 6.0, y + 62.0, SMALL, gW - x - 30.0, gSimpleSoft, "Searching changes nothing. Files kept only in iCloud are never downloaded.");
@@ -1217,6 +1275,47 @@ static void row_chosen(int item) {
     }
 }
 
+// The folder a copy is in, or one of those above it, up to its disk or home folder
+static char gFinePaths[FINE_CHOICES][DS_PATH_MAX];
+
+static void fine_chosen(int item) {
+    if (is_now(gAskedAt) && (ds_busy() == eDsIdle)) {
+        ds_fine_folder_add(gFinePaths[item]);
+        gRecount = true;
+    }
+}
+
+static void ask_fine(const char * path) {
+    static char  text[FINE_CHOICES][DS_PATH_MAX + 32];
+    const char * items[FINE_CHOICES];
+    char         at[DS_PATH_MAX], shown[DS_PATH_MAX];
+    int          count = 0;
+
+    snprintf(at, sizeof(at), "%s", path);
+
+    if (!ds_dupes()->groups[gGroup].folder) {
+        *strrchr(at, '/') = '\0';
+    }
+
+    for (char * slash; (count < FINE_CHOICES) && ((slash = strrchr(at, '/')) != NULL) && (slash != at); *slash = '\0') {
+        const char * home = getenv("HOME");
+
+        if (((home != NULL) && (strcmp(at, home) == 0)) || (strcmp(at, "/Volumes") == 0)) {
+            break;
+        }
+        snprintf(gFinePaths[count], sizeof(gFinePaths[0]), "%s", at);
+        ds_plain_text(at, shown, sizeof(shown));
+        snprintf(text[count], sizeof(text[0]), "Duplicates are fine in %s", shown);
+        items[count] = text[count];
+        count++;
+    }
+
+    if (count > 0) {
+        gAskedAt = moment();
+        ds_popup_menu(items, count, -1, fine_chosen);
+    }
+}
+
 static void look_for_left(void) {
     gWindow.lists[0].scroll = 0.0;
     ds_clean_look();
@@ -1279,6 +1378,14 @@ static void press_place(const tSimpleHit * hit) {
 
         case eHitAddPlace:
             ds_choose_folder("Which folder should be searched?", "Add", ds_place_add);
+            break;
+
+        case eHitAddFine:
+            ds_choose_folder("In which folder are duplicates fine?", "Add", ds_fine_folder_add);
+            break;
+
+        case eHitFineOff:
+            ds_fine_folder_remove(hit->row);
             break;
 
         case eHitSmallest:
@@ -1355,6 +1462,10 @@ static void press_dupes(const tSimpleHit * hit) {
         case eHitPaneTick:
             ds_mark_dupe(gGroup, gPane[hit->row]);
             gRecount = true;
+            break;
+
+        case eHitPaneFine:
+            with_path(gPane[hit->row], ask_fine);
             break;
 
         case eHitPaneFinder:
