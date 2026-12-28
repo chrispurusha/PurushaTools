@@ -5,4 +5,3 @@
 - Folders that are nearly the same: list them, and compare any two folders
 - An icon
 - A search box for names
-- Try the folder chooser for folders where duplicates are fine, and whole folders marked so

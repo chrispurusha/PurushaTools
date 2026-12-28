@@ -1049,6 +1049,17 @@ static void draw_footer(void) {
     simple_text(x, gH - 22.0, TEXT, (gW * 0.6) - x, bad ? gSimpleAmber : gSimpleSoft, message);
 }
 
+// What is compared, and can be ticked there, is always in the list
+static bool is_listed(uint32_t group) {
+    for (uint32_t i = 0; i < ds_shown_count(); i++) {
+        if (ds_shown(i) == group) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
 static void take_new_results(void) {
     static bool wasReady;
 
@@ -1071,7 +1082,7 @@ static void take_new_results(void) {
         gGroup = ds_group_of(gPane[0]);
     }
     wasReady = true;
-    open_group(((gGroup != DS_NONE) && (gGroup < ds_dupes()->groupCount) && (ds_dupes()->groups[gGroup].folder != ds_files_mode()) && (ds_group_live(gGroup) > 1)) ? gGroup : DS_NONE);
+    open_group(is_listed(gGroup) ? gGroup : DS_NONE);
 }
 
 static void draw_frame(void * user, int pixelWidth, int pixelHeight) {
