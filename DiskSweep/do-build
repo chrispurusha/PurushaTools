@@ -54,6 +54,8 @@ cat > "$app/Contents/Info.plist" <<PLIST
 </dict>
 </plist>
 PLIST
+$SL/tools/app-icon $HERE/icon/AppIcon-1024.png "$app"
+
 if [[ -n $SYNTHLIB_RELEASE_BUILD ]]; then
     codesign --force --options runtime --sign - "$app" 2>/dev/null
 else
@@ -67,7 +69,7 @@ if pgrep -xq $NAME; then
     print "Not installing: $NAME is running. Quit it and run ${0:t} again."
 else
     rm -rf "/Applications/$NAME.app"
-    cp -R "$app" /Applications/
+    mv "$app" /Applications/        # no second copy for the launcher to show
     xattr -dr com.apple.quarantine "/Applications/$NAME.app" 2>/dev/null || true
     print "Installed: /Applications/$NAME.app"
 fi
