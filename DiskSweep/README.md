@@ -46,6 +46,6 @@ External disks can be searched and tidied like the Mac's own, in Apple's formats
 
 ## Building
 
-`./do-build` builds and installs it: the [instructions](../README.md#building) are one folder up. `test/do-test` checks the engine on made-up files and small disk images of its own. The design is in [Docs/design.md](Docs/design.md).
+`./do-build` builds and installs it: the [instructions](../Docs/build.md) are one folder up. `test/do-test` checks the engine on made-up files and small disk images of its own. The design is in [Docs/design.md](Docs/design.md).
 
 GPL v3 or later: [LICENSE](../LICENSE), [THIRD_PARTY.md](../THIRD_PARTY.md).
