@@ -27,6 +27,10 @@ cd PurushaTools/DiskSweep
 
 `./do-build --no-install` only builds, into `build/`. `./do-release`, in this folder, makes the `.dmg` of a release.
 
+## Support
+
+If this is useful to you, you can [buy me a coffee](https://www.buymeacoffee.com/chrispurusha).
+
 ## Licence
 
 GPL v3 or later: [LICENSE](LICENSE), with what is linked in listed in [THIRD_PARTY.md](THIRD_PARTY.md). There is no warranty of any kind: you use these tools at your own risk.
